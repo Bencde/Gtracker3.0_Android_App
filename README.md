@@ -32,6 +32,9 @@ recorded routes, GPS controls, and hardware diagnostics.
 | Start or stop continuous recording | [x] | [ ] |
 | Enable or disable tracker GPS; request shutdown | [x] | [ ] |
 | Sensor, flash-memory, and ADC diagnostics | [x] | [ ] |
+| Saving downloaded routes from the tracker | [ ] | [x] |
+
+
 
 No in-progress features are currently documented.
 
