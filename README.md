@@ -20,6 +20,21 @@ recorded routes, GPS controls, and hardware diagnostics.
 - Run sensor, flash-memory, and ADC diagnostics.
 - Display tracker and phone positions on an OpenStreetMap-based map.
 
+## Implementation status
+
+| Feature | Implemented | In progress |
+| --- | :---: | :---: |
+| MQTT connection and tracker pairing | [x] | [ ] |
+| Tracker status: connection, cellular signal, GPS, and battery | [x] | [ ] |
+| Request a single tracker position | [x] | [ ] |
+| Phone location and map display | [x] | [ ] |
+| View recorded tracker routes | [x] | [ ] |
+| Start or stop continuous recording | [x] | [ ] |
+| Enable or disable tracker GPS; request shutdown | [x] | [ ] |
+| Sensor, flash-memory, and ADC diagnostics | [x] | [ ] |
+
+No in-progress features are currently documented.
+
 ## Requirements
 
 - Flutter SDK with a Dart SDK satisfying the constraint in `pubspec.yaml`
@@ -82,7 +97,7 @@ at launch with `--dart-define` values; the default tracker prefix and MQTT port
 are defined in [`lib/config/app_settings.dart`](lib/config/app_settings.dart).
 
 See the [development guide](docs/development.md) for a local run example. Do
-not commit credentials or pairing secrets to source control. Values embedded
+to commit credentials or pairing secrets to source control. Values embedded
 in a Flutter client can be extracted from the built application; a mobile or
 desktop app is not a secure place to store long-lived secrets. For production
 deployments, use an appropriate provisioning or backend-mediated
@@ -153,7 +168,7 @@ and choose a tile provider appropriate for your usage.
 ## Troubleshooting
 
 - **Flutter cannot find a device:** run `flutter devices` and verify that the
-  target platform's development tools and emulator/device are configured.
+target platform's development tools and emulator/device are configured.
 - **Dependencies are missing:** run `flutter pub get` from the repository root.
 - **Tracker connection or pairing fails:** verify the broker endpoint, TLS
   port, credentials, tracker prefix, pairing configuration, network access, and
