@@ -97,7 +97,7 @@ at launch with `--dart-define` values; the default tracker prefix and MQTT port
 are defined in [`lib/config/app_settings.dart`](lib/config/app_settings.dart).
 
 See the [development guide](docs/development.md) for a local run example. Do
-to commit credentials or pairing secrets to source control. Values embedded
+not commit credentials or pairing secrets to source control. Values embedded
 in a Flutter client can be extracted from the built application; a mobile or
 desktop app is not a secure place to store long-lived secrets. For production
 deployments, use an appropriate provisioning or backend-mediated
@@ -168,7 +168,7 @@ and choose a tile provider appropriate for your usage.
 ## Troubleshooting
 
 - **Flutter cannot find a device:** run `flutter devices` and verify that the
-target platform's development tools and emulator/device are configured.
+  target platform's development tools and emulator/device are configured.
 - **Dependencies are missing:** run `flutter pub get` from the repository root.
 - **Tracker connection or pairing fails:** verify the broker endpoint, TLS
   port, credentials, tracker prefix, pairing configuration, network access, and
