@@ -14,7 +14,8 @@ recorded routes, GPS controls, and hardware diagnostics.
 - View tracker connection, cellular signal, GPS, and battery status.
 - Request a single tracker position.
 - Display the phone's current location on the map.
-- View a route recorded by the tracker while recording.
+- Save downloaded routes locally and select routes to display on the map.
+- Display multiple saved routes with distinct colors.
 - Start or stop continuous tracker recording.
 - Enable or disable tracker GPS and request tracker shutdown.
 - Run sensor, flash-memory, and ADC diagnostics.
@@ -84,9 +85,11 @@ flutter run -d <device-id>
 4. Once paired, use the map toolbar to request status, run diagnostics, toggle
    GPS, or turn off the tracker.
 5. Use **Single position** to request one tracker location.
-6. Use **Continuous recording** to start or stop recording. When recording is
-   active, the saved-route action can load the tracker's recorded route.
-7. Use **Show my location** to request permission and display the phone's
+6. Use **Continuous recording** to start or stop recording. The app saves the
+   downloaded route under that recording.
+7. Open **Saved routes** to show or hide routes, or delete one after confirming.
+   Multiple selected routes are displayed together on the map.
+8. Use **Show my location** to request permission and display the phone's
    current position.
 
 Some tracker actions are disabled until a tracker is paired. The phone-location
@@ -95,12 +98,13 @@ connection.
 
 ## Configuration
 
-The broker host, MQTT account credentials, and tracker pairing key are supplied
-at launch with `--dart-define` values; the default tracker prefix and MQTT port
-are defined in [`lib/config/app_settings.dart`](lib/config/app_settings.dart).
+The broker host, MQTT account credentials, tracker prefix, and tracker pairing
+key can be configured in the ignored local file
+`lib/config/app_settings.local.json`. A safe template is provided as
+[`lib/config/app_settings.local.example.json`](lib/config/app_settings.local.example.json).
 
-See the [development guide](docs/development.md) for a local run example. Do
-not commit credentials or pairing secrets to source control. Values embedded
+See the [development guide](docs/development.md) for setup and run instructions.
+Do not commit credentials or pairing secrets to source control. Values embedded
 in a Flutter client can be extracted from the built application; a mobile or
 desktop app is not a secure place to store long-lived secrets. For production
 deployments, use an appropriate provisioning or backend-mediated

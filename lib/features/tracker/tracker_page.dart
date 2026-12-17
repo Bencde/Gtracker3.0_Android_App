@@ -7,12 +7,15 @@ import 'package:latlong2/latlong.dart' show LatLng;
 
 import 'package:gtracker3/config/app_settings.dart';
 import 'package:gtracker3/features/tracker/widgets/connection_menu.dart';
+import 'package:gtracker3/features/tracker/widgets/saved_routes_sheet.dart';
 import 'package:gtracker3/features/tracker/widgets/tool_rail.dart';
 import 'package:gtracker3/features/tracker/widgets/tracker_controls.dart';
 import 'package:gtracker3/features/tracker/widgets/tracker_map_view.dart';
 import 'package:gtracker3/features/tracker/widgets/tracker_status_bar.dart';
 import 'package:gtracker3/models/diagnostic_test.dart';
+import 'package:gtracker3/models/saved_route.dart';
 import 'package:gtracker3/services/location_service.dart';
+import 'package:gtracker3/services/saved_route_repository.dart';
 import 'package:gtracker3/services/tracker_mqtt.dart';
 
 /// Coordinates tracker operations and composes the tracker screen.
@@ -37,6 +40,7 @@ class _TrackerPageState extends State<TrackerPage> {
   bool isBrokerConnected = false;
   bool isConnecting = false;
   bool isRecording = false;
+  String? _currentRecordingId;
   int? signalStrengthDbm;
   bool? isGpsEnabled;
   bool? gpsFix;
@@ -44,7 +48,9 @@ class _TrackerPageState extends State<TrackerPage> {
   int? batteryPercent;
   LatLng? trackerPosition;
   LatLng? phonePosition;
-  List<LatLng> recordedRoute = const [];
+  List<SavedRoute> savedRoutes = const [];
+  bool _isSavedRoutesLoading = true;
+  String? _savedRoutesError;
   bool isLocating = false;
   bool isGpsTogglePending = false;
   bool isStatusRequestPending = false;
@@ -55,6 +61,7 @@ class _TrackerPageState extends State<TrackerPage> {
 
   // Services and controllers owned by this page state.
   late final TrackerMqttService _mqttService;
+  late final SavedRouteRepository _savedRouteRepository;
   final AppLocationService _locationService = const AppLocationService();
   late final TextEditingController _trackerPrefixController;
   late final StreamSubscription<TrackerConnectionState>
@@ -71,9 +78,11 @@ class _TrackerPageState extends State<TrackerPage> {
       appId: widget.installationId,
       port: AppSettings.mqttPort,
     );
+    _savedRouteRepository = SavedRouteRepository();
     _trackerPrefixController = TextEditingController(
       text: AppSettings.trackerPrefix,
     );
+    unawaited(_loadSavedRoutes());
     _connectionStateSubscription = _mqttService.connectionStates.listen((_) {
       if (!mounted) return;
       setState(() {
@@ -85,6 +94,152 @@ class _TrackerPageState extends State<TrackerPage> {
         }
       });
     });
+  }
+
+  /// Loads persisted route metadata and points for offline map display.
+  Future<void> _loadSavedRoutes({bool showLoading = false}) async {
+    if (showLoading && mounted) {
+      setState(() {
+        _isSavedRoutesLoading = true;
+        _savedRoutesError = null;
+      });
+    }
+
+    try {
+      final routes = await _savedRouteRepository.getRoutes();
+      if (!mounted) return;
+      setState(() {
+        savedRoutes = routes;
+        _isSavedRoutesLoading = false;
+        _savedRoutesError = null;
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _fitVisibleRoutes();
+      });
+    } on Exception catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _isSavedRoutesLoading = false;
+        _savedRoutesError = 'Could not load saved routes: $error';
+      });
+    } on StateError catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _isSavedRoutesLoading = false;
+        _savedRoutesError = 'Could not load saved routes: $error';
+      });
+    }
+  }
+
+  List<SavedRoute> _withSavedRoute(SavedRoute route) {
+    final routes = List<SavedRoute>.of(savedRoutes);
+    final existingIndex = routes.indexWhere((saved) => saved.id == route.id);
+    if (existingIndex == -1) {
+      routes.add(route);
+    } else {
+      routes[existingIndex] = route;
+    }
+    routes.sort((first, second) {
+      final createdOrder = second.createdAt.compareTo(first.createdAt);
+      return createdOrder != 0
+          ? createdOrder
+          : second.recordingNumber.compareTo(first.recordingNumber);
+    });
+    return List.unmodifiable(routes);
+  }
+
+  void _publishSavedRoute(SavedRoute route) {
+    if (!mounted) return;
+    setState(() => savedRoutes = _withSavedRoute(route));
+  }
+
+  /// Fits the map to all currently visible saved route points.
+  void _fitVisibleRoutes() {
+    final points = [
+      for (final route in savedRoutes)
+        if (route.isVisible)
+          for (final point in route.points)
+            LatLng(point.latitude, point.longitude),
+    ];
+    if (points.isEmpty) return;
+    if (points.length == 1) {
+      mapController.move(points.single, 16);
+    } else {
+      mapController.fitCamera(
+        CameraFit.bounds(
+          bounds: LatLngBounds.fromPoints(points),
+          padding: const EdgeInsets.all(32),
+          maxZoom: 16,
+        ),
+      );
+    }
+  }
+
+  /// Persists an individual route's map visibility.
+  Future<void> _setRouteVisibility(SavedRoute route, bool isVisible) async {
+    final updatedRoute = route.copyWith(
+      isVisible: isVisible,
+      updatedAt: DateTime.now().toUtc(),
+    );
+    try {
+      await _savedRouteRepository.saveRoute(updatedRoute);
+      _publishSavedRoute(updatedRoute);
+      _fitVisibleRoutes();
+    } on StateError catch (error) {
+      _showMessage('Could not update route visibility: $error');
+    } on Exception catch (error) {
+      _showMessage('Could not update route visibility: $error');
+    }
+  }
+
+  /// Deletes a confirmed route and removes its map selection.
+  Future<void> _deleteSavedRoute(SavedRoute route) async {
+    try {
+      await _savedRouteRepository.deleteRoute(route.id);
+      if (!mounted) return;
+      setState(() {
+        savedRoutes = savedRoutes
+            .where((saved) => saved.id != route.id)
+            .toList(growable: false);
+        if (_currentRecordingId == route.id) _currentRecordingId = null;
+      });
+      _fitVisibleRoutes();
+    } on StateError catch (error) {
+      _showMessage('Could not delete saved route: $error');
+    } on Exception catch (error) {
+      _showMessage('Could not delete saved route: $error');
+    }
+  }
+
+  /// Opens the saved-route list with its visibility and delete actions.
+  void showSavedRoutes() {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (context, setSheetState) => SavedRoutesSheet(
+          routes: savedRoutes
+              .where((route) => route.points.isNotEmpty)
+              .toList(growable: false),
+          isLoading: _isSavedRoutesLoading,
+          errorMessage: _savedRoutesError,
+          onRetry: () async {
+            await _loadSavedRoutes(showLoading: true);
+            if (sheetContext.mounted) setSheetState(() {});
+          },
+          onVisibilityChanged: (route, isVisible) async {
+            await _setRouteVisibility(route, isVisible);
+            if (sheetContext.mounted) setSheetState(() {});
+          },
+          onDelete: (route) async {
+            await _deleteSavedRoute(route);
+            if (sheetContext.mounted) setSheetState(() {});
+          },
+          onClose: () => Navigator.of(sheetContext).pop(),
+        ),
+      ),
+    );
   }
 
   /// Connects to the broker and pairs with the tracker using [trackerPrefix].
@@ -114,7 +269,14 @@ class _TrackerPageState extends State<TrackerPage> {
         trackerPrefix: trackerPrefix,
         pairKey: AppSettings.trackerPairKey,
       );
-      if (mounted) Navigator.of(context).pop();
+      if (mounted) {
+        setState(() {
+          isBrokerConnected = _mqttService.isBrokerConnected;
+          isConnected = _mqttService.isPaired;
+        });
+        Navigator.of(context).pop();
+        unawaited(requestTrackerStatus());
+      }
       return null;
     } on ArgumentError catch (error) {
       if (_mqttService.isBrokerConnected) {
@@ -166,6 +328,14 @@ class _TrackerPageState extends State<TrackerPage> {
         batteryPercent = status.batteryPercent;
         isRecording = status.isRecording;
       });
+      try {
+        await _synchronizeRecordingRoute(
+          _trackerPrefixController.text,
+          status.isRecording,
+        );
+      } on Exception catch (error) {
+        _showMessage('Could not restore the saved recording: $error');
+      }
     } on Exception catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context)
@@ -175,6 +345,49 @@ class _TrackerPageState extends State<TrackerPage> {
         );
     } finally {
       if (mounted) setState(() => isStatusRequestPending = false);
+    }
+  }
+
+  /// Matches the persisted recording ID to the tracker's reported state.
+  Future<void> _synchronizeRecordingRoute(
+    String trackerPrefix,
+    bool trackerIsRecording,
+  ) async {
+    final normalizedPrefix = trackerPrefix.trim();
+    if (normalizedPrefix.isEmpty) {
+      throw StateError('A tracker prefix is required to restore recording.');
+    }
+
+    final routeId = await _savedRouteRepository.getCurrentRecordingId(
+      normalizedPrefix,
+    );
+    final route = routeId == null
+        ? null
+        : await _savedRouteRepository.getRoute(routeId);
+
+    if (trackerIsRecording) {
+      if (route?.status == SavedRouteStatus.recording) {
+        _currentRecordingId = route!.id;
+        _publishSavedRoute(route);
+      } else {
+        final recoveredRoute = await _savedRouteRepository.createRecording(
+          trackerPrefix: normalizedPrefix,
+        );
+        _currentRecordingId = recoveredRoute.id;
+        _publishSavedRoute(recoveredRoute);
+      }
+      return;
+    }
+
+    if (route?.status == SavedRouteStatus.recording) {
+      final completedRoute = await _savedRouteRepository.completeRecording(
+        route!.id,
+      );
+      _currentRecordingId = completedRoute.id;
+      _publishSavedRoute(completedRoute);
+    } else {
+      _currentRecordingId = route?.id;
+      if (route != null) _publishSavedRoute(route);
     }
   }
 
@@ -467,40 +680,69 @@ class _TrackerPageState extends State<TrackerPage> {
   }
 
   /// Loads the full recorded route and adjusts the map to fit its points.
-  Future<void> requestRecordedRoute() async {
-    if (!isConnected || isRouteRequestPending) return;
+  Future<void> requestRecordedRoute({bool isFinal = false}) async {
+    if (!isConnected ||
+        isRouteRequestPending ||
+        (isRecordingTogglePending && !isFinal)) {
+      return;
+    }
     setState(() => isRouteRequestPending = true);
 
     try {
       final points = await _mqttService.getRecordedRoute();
       if (!mounted) return;
-      final route = points
-          .map((point) => LatLng(point.latitude, point.longitude))
-          .toList(growable: false);
-      setState(() {
-        recordedRoute = route;
-        if (route.isNotEmpty) trackerPosition = route.last;
-      });
-
-      if (route.isEmpty) {
+      if (points.isEmpty) {
         _showMessage('No recorded route is available.');
-      } else if (route.length == 1) {
-        mapController.move(route.single, 16);
-      } else {
-        mapController.fitCamera(
-          CameraFit.bounds(
-            bounds: LatLngBounds.fromPoints(route),
-            padding: const EdgeInsets.all(32),
-            maxZoom: 16,
-          ),
+        return;
+      }
+
+      if (_currentRecordingId == null) {
+        await _synchronizeRecordingRoute(
+          _trackerPrefixController.text,
+          isFinal ? false : isRecording,
         );
       }
+      final recordingId = _currentRecordingId;
+      if (recordingId == null) {
+        throw const FormatException(
+          'No saved recording is available for this route.',
+        );
+      }
+      final savedRoute = await _savedRouteRepository.updateDownloadedRoute(
+        id: recordingId,
+        points: points,
+      );
+      if (savedRoute == null) {
+        _showMessage('No recorded route is available.');
+        return;
+      }
+
+      if (!mounted) return;
+      setState(() {
+        savedRoutes = _withSavedRoute(savedRoute);
+        if (savedRoute.points.isNotEmpty) {
+          final lastPoint = savedRoute.points.last;
+          trackerPosition = LatLng(lastPoint.latitude, lastPoint.longitude);
+        }
+      });
+      _fitVisibleRoutes();
+    } on StateError catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text('Could not load or save recorded route: $error'),
+          ),
+        );
     } on Exception catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(
-          SnackBar(content: Text('Could not load recorded route: $error')),
+          SnackBar(
+            content: Text('Could not load or save recorded route: $error'),
+          ),
         );
     } finally {
       if (mounted) setState(() => isRouteRequestPending = false);
@@ -537,7 +779,10 @@ class _TrackerPageState extends State<TrackerPage> {
 
   /// Starts or stops continuous tracker recording.
   Future<void> toggleRecording() async {
-    if (!isConnected || isRecordingTogglePending || isStatusRequestPending) {
+    if (!isConnected ||
+        isRecordingTogglePending ||
+        isStatusRequestPending ||
+        isRouteRequestPending) {
       return;
     }
     final shouldStart = !isRecording;
@@ -546,11 +791,47 @@ class _TrackerPageState extends State<TrackerPage> {
     try {
       if (shouldStart) {
         await _mqttService.startTracking();
+        if (!mounted) return;
+        setState(() => isRecording = true);
+        _currentRecordingId = null;
+        try {
+          final route = await _savedRouteRepository.createRecording(
+            trackerPrefix: _trackerPrefixController.text,
+          );
+          _currentRecordingId = route.id;
+          _publishSavedRoute(route);
+        } on Exception catch (error) {
+          _showMessage(
+            'Recording started, but its local ID could not be saved: $error',
+          );
+        }
       } else {
         await _mqttService.stopTracking();
+        if (!mounted) return;
+        await requestRecordedRoute(isFinal: true);
+        if (!mounted) return;
+        setState(() => isRecording = false);
+        try {
+          final routeId = _currentRecordingId;
+          if (routeId == null) {
+            await _synchronizeRecordingRoute(
+              _trackerPrefixController.text,
+              false,
+            );
+          } else {
+            final route = await _savedRouteRepository.completeRecording(
+              routeId,
+            );
+            _currentRecordingId = route.id;
+            _publishSavedRoute(route);
+          }
+        } on Exception catch (error) {
+          _showMessage(
+            'Recording stopped, but its saved state could not be updated: '
+            '$error',
+          );
+        }
       }
-      if (!mounted) return;
-      setState(() => isRecording = shouldStart);
     } on Exception catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context)
@@ -624,6 +905,7 @@ class _TrackerPageState extends State<TrackerPage> {
   void dispose() {
     unawaited(_connectionStateSubscription.cancel());
     unawaited(_mqttService.dispose());
+    unawaited(_savedRouteRepository.close());
     _trackerPrefixController.dispose();
     super.dispose();
   }
@@ -650,7 +932,7 @@ class _TrackerPageState extends State<TrackerPage> {
                 mapController: mapController,
                 trackerPosition: trackerPosition,
                 phonePosition: phonePosition,
-                recordedRoute: recordedRoute,
+                savedRoutes: savedRoutes,
               ),
               Positioned(
                 left: 12,
@@ -661,9 +943,17 @@ class _TrackerPageState extends State<TrackerPage> {
                   alignment: Alignment.topCenter,
                   child: ToolRail(
                     actions: [
-                      if (isConnected && isRecording)
+                      IconButton(
+                        onPressed: showSavedRoutes,
+                        tooltip: 'Saved routes',
+                        icon: const Icon(Icons.route_rounded),
+                      ),
+                      const Divider(height: 16, indent: 12, endIndent: 12),
+                      if (isConnected &&
+                          (isRecording || _currentRecordingId != null))
                         IconButton.filledTonal(
-                          onPressed: isRouteRequestPending
+                          onPressed:
+                              isRouteRequestPending || isRecordingTogglePending
                               ? null
                               : requestRecordedRoute,
                           tooltip: isRouteRequestPending
@@ -861,6 +1151,7 @@ class _TrackerPageState extends State<TrackerPage> {
         isConnected: isConnected,
         isRecording: isRecording,
         isRecordingTogglePending: isRecordingTogglePending,
+        isRouteRequestPending: isRouteRequestPending,
         isPositionRequestPending: isPositionRequestPending,
         onPosition: requestSinglePosition,
         onRecording: toggleRecording,

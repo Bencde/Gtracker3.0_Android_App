@@ -1,0 +1,7 @@
+{
+  "MQTT_BROKER_HOST": "",
+  "MQTT_USERNAME": "",
+  "MQTT_PASSWORD": "",
+  "TRACKER_PREFIX": "gtracker/01",
+  "TRACKER_PAIR_KEY": ""
+}

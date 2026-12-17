@@ -1,0 +1,15 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "GPStracker3 (local tracker settings)",
+      "request": "launch",
+      "type": "dart",
+      "templateFor": "",
+      "program": "lib\\main.dart",
+      "toolArgs": [
+        "--dart-define-from-file=lib\\config\\app_settings.local.json"
+      ]
+    }
+  ]
+}

@@ -33,6 +33,7 @@ migrate_working_dir/
 /build/
 /coverage/
 /lib/settings.dart
+/lib/config/app_settings.local.json
 
 # Symbolication related
 app.*.symbols

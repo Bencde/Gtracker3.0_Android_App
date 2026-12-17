@@ -47,20 +47,35 @@ Choose a specific device by ID:
 flutter run -d <device-id>
 ```
 
+Running with plain `flutter run` does not load tracker credentials. For VS Code
+debugging, select the **GPStracker3 (local tracker settings)** launch
+configuration; it passes the local settings file to Flutter automatically.
+
 The app can start without a tracker connection, but MQTT-dependent actions
 require a reachable broker and a compatible paired tracker. Phone-location
 testing also requires device location services and permission.
 
-For local tracker testing, provide deployment-specific values at launch:
+For local tracker testing, create a local copy of the ignored configuration
+file:
 
-```shell
-flutter run --dart-define=MQTT_BROKER_HOST=broker.example.com --dart-define=MQTT_USERNAME=development-user --dart-define=MQTT_PASSWORD=development-password --dart-define=TRACKER_PAIR_KEY=development-pair-key
+```powershell
+Copy-Item lib\config\app_settings.local.example.json lib\config\app_settings.local.json
 ```
 
-Replace the example values with restricted development credentials. Values
-passed with `--dart-define` are compiled into the app and can be extracted from
-the built binary; this keeps them out of source control but does not make them
-secret. Do not use long-lived production credentials in a client app.
+Fill in the local file, then run:
+
+```powershell
+flutter run --dart-define-from-file=lib/config/app_settings.local.json
+```
+
+The VS Code launch configuration uses this same file. On an emulator, select
+that configuration in the Run and Debug dropdown before starting the app.
+
+The local JSON file is ignored by Git. Values supplied with
+`--dart-define-from-file` are still compiled into the app and can be extracted
+from the built binary; this keeps them out of source control but does not make
+them secret. Use only restricted development credentials, not long-lived
+production credentials.
 
 ## Performance and memory snapshot
 
@@ -80,7 +95,7 @@ Flutter DevTools to collect a comparable capture.
 ## Configure a development deployment
 
 MQTT broker credentials and the tracker pairing key are supplied through the
-`--dart-define` values above; no live credentials should be stored in
+local JSON file above; no live credentials should be stored in the tracked
 [`lib/config/app_settings.dart`](../lib/config/app_settings.dart).
 
 Do not commit real credentials or pairing secrets. Flutter client constants are
@@ -117,9 +132,17 @@ Run a specific test file:
 flutter test test/tracker_status_test.dart
 ```
 
-Current tests cover status-model calculations and core tracker-screen behavior.
-When changing a user-visible behavior or parsing rule, update or add a focused
-test for that behavior.
+Current tests cover status-model calculations, saved-route serialization and
+SQLite persistence, route-list interactions, multiple colored map polylines,
+and core tracker-screen behavior. SQLite repository tests use
+`sqflite_common_ffi` with a temporary database. When changing a user-visible
+behavior or parsing rule, update or add a focused test for that behavior.
+
+Route-specific tests can be run together with:
+
+```shell
+flutter test test/saved_route_test.dart test/saved_route_repository_test.dart test/saved_routes_sheet_test.dart test/tracker_map_view_test.dart
+```
 
 ## Generate API documentation
 

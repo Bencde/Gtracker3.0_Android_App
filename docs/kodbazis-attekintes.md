@@ -17,12 +17,14 @@ lib/
       tracker_page.dart
       widgets/
         connection_menu.dart
+        saved_routes_sheet.dart
         tool_rail.dart
         tracker_controls.dart
         tracker_map_view.dart
         tracker_status_bar.dart
   models/
     diagnostic_test.dart
+    saved_route.dart
     tracker_connection_state.dart
     tracker_mqtt_exception.dart
     tracker_position.dart
@@ -30,6 +32,7 @@ lib/
   services/
     app_identity.dart
     location_service.dart
+    saved_route_repository.dart
     tracker_mqtt.dart
 ```
 
@@ -60,10 +63,11 @@ A `MyApp` állítja össze az alkalmazás gyökér widgetfáját:
 
 Az `AppSettings` az alkalmazás futásához használt konfigurációs értékeket
 tartalmazza. Az MQTT broker címe és hitelesítő adatai, valamint a tracker
-párosítókulcsa fordítási környezeti változókból érkezik; a port és az
-alapértelmezett tracker prefix nem érzékeny alapérték.
+prefixe és párosítókulcsa fordítási környezeti változókból érkezik. A helyi
+értékek a Git által figyelmen kívül hagyott
+`lib/config/app_settings.local.json` fájlból adhatók meg.
 
-**Biztonsági megjegyzés:** a `--dart-define` értékei is bekerülnek a
+**Biztonsági megjegyzés:** a `--dart-define-from-file` értékei is bekerülnek a
 kliensalkalmazásba, ezért a lefordított alkalmazásból kinyerhetők. Ez a
 megoldás a forráskódból és a verziókezelésből tartja távol az értékeket, de
 nem teszi őket titkossá. Éles környezetben rövid élettartamú hitelesítő adatot
@@ -99,6 +103,9 @@ Fő műveletek:
 - egyszeri pozíció és rögzített útvonal lekérése, valamint a térkép mozgatása;
 - a telefon aktuális helyének lekérése a `AppLocationService` segítségével;
 - folyamatos rögzítés indítása és leállítása;
+- letöltött útvonal rögzítéshez rendelése, helyi mentése és listázása;
+- több mentett útvonal egyidejű térképi megjelenítése, láthatóságuk
+  kapcsolása és megerősített törlése;
 - a kapcsolatkezelő panel megnyitása;
 - MQTT-előfizetés, szolgáltatás és szövegvezérlő felszabadítása a widget
   megszűnésekor.
@@ -146,11 +153,18 @@ A térkép nézet:
 
 - OpenStreetMap csempéket jelenít meg;
 - megmutatja a tracker és a telefon helyét;
-- kirajzolja a rögzített útvonalat;
+- minden látható, mentett útvonalat külön, az útvonalhoz rendelt színű
+  vonallal rajzol ki;
 - fogad külső `MapController` példányt, amin keresztül a képernyő
-  középpontba állíthatja vagy illesztheti a térképet.
+  középpontba állíthatja vagy az összes kijelölt útvonalhoz illesztheti a
+  térképet.
 
 A fájl `MapAttribution` widgetje a térképattribúció szövegét jeleníti meg.
+
+### `lib/features/tracker/widgets/saved_routes_sheet.dart`
+
+A mentett útvonalak listáját jeleníti meg. Az egyes útvonalak láthatósága
+függetlenül kapcsolható; törlés előtt megerősítést kér.
 
 ## Adatmodellek
 
@@ -175,6 +189,13 @@ számol a rendelkezésre álló adatokból.
 Egy földrajzi koordinátát reprezentál. A `fromJson()` ellenőrzi a
 szélesség/hosszúság adattípusát és érvényes tartományát; hibás koordináta esetén
 `FormatException` kivételt dob.
+
+### `lib/models/saved_route.dart`
+
+A készüléken tárolt útvonal modellje. Tartalmazza a helyben kiosztott
+rögzítéssorszámot és azonosítót, a tracker prefixet, a koordinátákat, a
+létrehozási és módosítási időt, a vonal színét, a térképi láthatóságot és a
+rögzítés állapotát. JSON-konverzió közben ellenőrzi a mentett adatokat.
 
 ### `lib/models/tracker_mqtt_exception.dart`
 
@@ -220,6 +241,20 @@ Az alkalmazás egyedi telepítési azonosítóját olvassa be vagy hozza létre:
 - első indításkor véletlen, 22 karakteres alfanumerikus azonosítót generál;
 - az azonosítót menti, majd az alkalmazás futása során gyorsítótárazza.
 
+### `lib/services/saved_route_repository.dart`
+
+A mentett útvonalakat, a trackerenként növekvő sorszámot és az aktuális
+rögzítés helyi azonosítóját kezeli SQLite-adatbázisban. Egy sikeres rögzítés
+indításakor új bejegyzést hoz létre; az ismételt, nem üres útvonalletöltések
+ugyanazt a bejegyzést frissítik, üres válasz pedig nem törli a korábban mentett
+pontokat. A rögzítés leállítása után a rekord lezárul, de az azonosító az
+újrapróbálható letöltéshez megmarad. A láthatóság és a szín is tartós adat.
+
+Az alkalmazás ad helyi rögzítésazonosítót, a firmware válasza viszont nem
+tartalmaz ilyen azonosítót. Emiatt az útvonal és a rögzítés összerendelése
+feltételezi, hogy a firmware az aktuális vagy legutóbb befejezett rögzítés
+útvonalát adja vissza.
+
 ## Tesztek
 
 - `test/tracker_status_test.dart`: a GPS-jelerősség becslésének fő eseteit
@@ -227,6 +262,15 @@ Az alkalmazás egyedi telepítési azonosítóját olvassa be vagy hozza létre:
   adatot.
 - `test/widget_test.dart`: a kapcsolat nélküli gombállapotokat, a térkép
   mozgathatóságát és az érvénytelen tracker prefix visszajelzését ellenőrzi.
+- `test/saved_route_test.dart`: az útvonalmodell JSON-mentését, visszaállítását
+  és hibás koordináták elutasítását ellenőrzi.
+- `test/saved_route_repository_test.dart`: a sorszámozást, ismételt és üres
+  letöltéseket, törlést, befejezést, valamint az adatbázis újranyitásakor
+  megmaradó adatokat ellenőrzi.
+- `test/saved_routes_sheet_test.dart`: a láthatóságkapcsolót, az üres listát és
+  a törlés megerősítését vagy megszakítását ellenőrzi.
+- `test/tracker_map_view_test.dart`: a látható útvonalak színét és a rejtett
+  útvonalak kihagyását ellenőrzi.
 
 ## Fő működési adatfolyam
 
@@ -237,6 +281,7 @@ main.dart
        └─ TrackerPage
             ├─ tracker_mqtt.dart: tracker kommunikáció
             ├─ location_service.dart: telefon helye
+            ├─ saved_route_repository.dart: helyi útvonaltárolás
             ├─ models/: típusos adatok és állapotok
             └─ widgets/: képernyő részei
 ```

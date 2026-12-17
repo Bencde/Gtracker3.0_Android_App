@@ -10,7 +10,10 @@ abstract final class AppSettings {
   static const mqttPassword = String.fromEnvironment('MQTT_PASSWORD');
 
   /// Default topic prefix assigned to the tracker.
-  static const trackerPrefix = 'gtracker/01';
+  static const trackerPrefix = String.fromEnvironment(
+    'TRACKER_PREFIX',
+    defaultValue: 'gtracker/01',
+  );
 
   /// Tracker pairing key, supplied with `TRACKER_PAIR_KEY`.
   static const trackerPairKey = String.fromEnvironment('TRACKER_PAIR_KEY');

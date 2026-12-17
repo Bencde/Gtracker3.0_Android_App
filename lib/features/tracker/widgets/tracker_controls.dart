@@ -8,6 +8,7 @@ class TrackerControls extends StatelessWidget {
     required this.isConnected,
     required this.isRecording,
     required this.isRecordingTogglePending,
+    required this.isRouteRequestPending,
     required this.isPositionRequestPending,
     required this.onPosition,
     required this.onRecording,
@@ -17,6 +18,7 @@ class TrackerControls extends StatelessWidget {
   final bool isConnected;
   final bool isRecording;
   final bool isRecordingTogglePending;
+  final bool isRouteRequestPending;
   final bool isPositionRequestPending;
   final VoidCallback onPosition;
   final VoidCallback onRecording;
@@ -39,7 +41,10 @@ class TrackerControls extends StatelessWidget {
       label: const Text('Single position', textAlign: TextAlign.center),
     );
     final recordingButton = FilledButton.icon(
-      onPressed: isConnected && !isRecordingTogglePending ? onRecording : null,
+      onPressed:
+          isConnected && !isRecordingTogglePending && !isRouteRequestPending
+          ? onRecording
+          : null,
       style: isRecording
           ? FilledButton.styleFrom(
               backgroundColor: colors.error,

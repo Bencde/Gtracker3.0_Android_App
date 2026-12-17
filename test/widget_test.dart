@@ -1,11 +1,18 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sqflite/sqflite.dart' as sqflite;
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'package:gtracker3/main.dart';
 
 /// Covers the tracker screen's key disconnected and map interactions.
 void main() {
+  setUpAll(() {
+    sqfliteFfiInit();
+    sqflite.databaseFactory = databaseFactoryFfi;
+  });
+
   // Tracker-only actions remain disabled until a tracker is paired.
   testWidgets('tracker controls are disabled until connected', (
     WidgetTester tester,

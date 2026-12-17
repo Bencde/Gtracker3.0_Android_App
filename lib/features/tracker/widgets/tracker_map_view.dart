@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_map/flutter_map.dart';
+import 'package:gtracker3/models/saved_route.dart';
 import 'package:latlong2/latlong.dart';
 
 /// Renders the map, tracker and phone markers, and the recorded route.
@@ -10,20 +11,23 @@ class TrackerMapView extends StatelessWidget {
     this.mapController,
     this.trackerPosition,
     this.phonePosition,
-    this.recordedRoute = const [],
+    this.savedRoutes = const [],
   });
 
   /// Map state and controller provided by the parent screen.
   final MapController? mapController;
   final LatLng? trackerPosition;
   final LatLng? phonePosition;
-  final List<LatLng> recordedRoute;
+  final List<SavedRoute> savedRoutes;
 
   /// Builds the OpenStreetMap layers and any available location markers.
   @override
   Widget build(BuildContext context) {
     final position = trackerPosition;
     final colors = Theme.of(context).colorScheme;
+    final visibleRoutes = savedRoutes
+        .where((route) => route.isVisible && route.points.length > 1)
+        .toList(growable: false);
 
     return Semantics(
       label: 'Interactive OpenStreetMap map',
@@ -41,14 +45,18 @@ class TrackerMapView extends StatelessWidget {
             userAgentPackageName: 'com.example.gtracker3',
             maxNativeZoom: 19,
           ),
-          if (recordedRoute.length > 1)
+          if (visibleRoutes.isNotEmpty)
             PolylineLayer(
               polylines: [
-                Polyline(
-                  points: recordedRoute,
-                  strokeWidth: 4,
-                  color: colors.primary,
-                ),
+                for (final route in visibleRoutes)
+                  Polyline(
+                    points: [
+                      for (final point in route.points)
+                        LatLng(point.latitude, point.longitude),
+                    ],
+                    strokeWidth: 4,
+                    color: Color(route.colorValue),
+                  ),
               ],
             ),
           if (position != null || phonePosition != null)

@@ -14,11 +14,13 @@ flowchart TD
     Page --> Widgets[Tracker presentation widgets]
     Page --> Mqtt[TrackerMqttService]
     Page --> Location[AppLocationService]
+    Page --> Routes[SavedRouteRepository]
     Mqtt --> Broker[MQTT broker over TLS]
     Broker --> Tracker[GPS tracker firmware]
     Location --> OS[Device location APIs]
     Page --> Map[TrackerMapView]
     Map --> Tiles[OpenStreetMap tile service]
+    Routes --> SQLite[(Local SQLite database)]
 ```
 
 ## Source layout
@@ -32,8 +34,12 @@ lib/
   features/tracker/
     tracker_page.dart
     widgets/
+      saved_routes_sheet.dart
+      tracker_map_view.dart
   models/
+    saved_route.dart
   services/
+    saved_route_repository.dart
 ```
 
 - `main.dart` initializes Flutter, loads the persistent installation ID, and
@@ -45,10 +51,10 @@ lib/
   user actions, and composition of the screen.
 - `features/tracker/widgets/` contains mostly presentational widgets that
   receive state and callbacks from the page.
-- `models/` defines typed tracker data, connection states, diagnostic types,
-  and MQTT errors.
-- `services/` contains MQTT communication, phone location access, and
-  installation identity persistence.
+- `models/` defines typed tracker data, saved routes, connection states,
+  diagnostic types, and MQTT errors.
+- `services/` contains MQTT communication, phone location access, installation
+  identity persistence, and the saved-route repository.
 
 ## Runtime startup
 
@@ -56,8 +62,10 @@ lib/
 2. `loadInstallationId()` reads the ID from shared preferences or creates and
    persists a new random identifier.
 3. `MyApp` builds the Material application and passes the ID to `TrackerPage`.
-4. `TrackerPage.initState()` constructs `TrackerMqttService`, initializes the
-   tracker-prefix text controller, and subscribes to connection state changes.
+4. `TrackerPage.initState()` constructs `TrackerMqttService` and
+   `SavedRouteRepository`, initializes the tracker-prefix text controller, and
+   subscribes to connection state changes. It also loads locally saved routes
+   for the map and saved-route list.
 5. On state events, the page reads the service's current broker and pairing
    state and calls `setState()` to refresh the UI.
 
@@ -117,10 +125,40 @@ Tracker JSON is parsed at the service boundary and converted to typed models:
   bounds.
 - `TrackerConnectionState` represents the service lifecycle.
 - `TrackerMqttException` carries the failed operation and error code.
+- `SavedRoute` contains route points and local recording metadata, including
+  its sequence number, tracker prefix, color, visibility, and recording status.
 
 Optional firmware measurements use nullable types because a tracker response
 may omit them. Invalid protocol data raises a format error rather than being
 silently treated as a valid measurement.
+
+## Saved route storage
+
+`SavedRouteRepository` stores route records, route-number sequences, and current
+recording IDs in a local SQLite database. It allocates recording numbers per
+tracker, persists each recording's points, color, visibility, and status, and
+provides create, read, update, completion, and delete operations. Recording
+creation updates the sequence and current ID in the same database transaction.
+The repository uses the native SQLite plugin on mobile platforms and SQLite
+FFI on Windows and Linux.
+
+`TrackerPage` creates a local route record after a successful recording start
+and reconciles its saved recording ID with the tracker status after pairing or
+status requests. A non-empty route download replaces the point list for that
+recording while preserving its ID and color; repeated downloads update that
+same record, and empty downloads leave previously saved points unchanged.
+After recording stops, the page performs a final route download and marks the
+record complete. The current route ID remains available so the download can
+be retried later. The recording ID is assigned by the app; the tracker route
+response itself does not provide a recording ID, so correct association
+depends on the firmware returning the route for the current or most recently
+completed recording.
+
+`SavedRoutesSheet` shows downloaded routes, lets the user toggle each route's
+map visibility, and asks for confirmation before deleting one. `TrackerMapView`
+draws all visible routes as separate polylines using their persisted colors.
+When route selection changes or routes are loaded, the page fits the map to
+the visible route points.
 
 ## Phone location and map
 
@@ -129,8 +167,9 @@ permissions, then requests a high-accuracy position with a timeout. It returns
 a `LatLng` for the page to store and pass to the map widget.
 
 `TrackerMapView` renders the OpenStreetMap tile layer, tracker and phone
-markers, and the recorded-route polyline. The page owns the `MapController` and
-uses it to move or fit the map after position and route requests.
+markers, and a separate colored polyline for each visible saved route. The page
+owns the `MapController` and uses it to move or fit the map after position and
+route-selection changes.
 
 ## Resource lifecycle
 
@@ -146,13 +185,13 @@ updating the widget tree. The connection sheet similarly checks its own
 
 ## Configuration and security boundaries
 
-Broker credentials and the tracker pairing key are supplied as compile-time
-environment defines rather than stored in source. Anything compiled into a
-client application can still be extracted from its distributed binary. Do not
-treat a broker password or pairing key in a Flutter client as a secret.
-Production deployments should use short-lived credentials, a provisioning
-mechanism, or a backend-mediated authentication design appropriate to the
-system.
+Broker credentials and the tracker pairing key are supplied from a local,
+Git-ignored JSON file as compile-time environment defines rather than stored in
+tracked source. Anything compiled into a client application can still be
+extracted from its distributed binary. Do not treat a broker password or
+pairing key in a Flutter client as a secret. Production deployments should use
+short-lived credentials, a provisioning mechanism, or a backend-mediated
+authentication design appropriate to the system.
 
 The MQTT transport is configured for TLS. The tracker protocol, topic naming,
 session behavior, and supported commands must remain compatible with the
@@ -163,5 +202,13 @@ firmware.
 - `test/tracker_status_test.dart` checks GPS signal quality calculations.
 - `test/widget_test.dart` checks disconnected control states, map panning, and
   rejection of an invalid tracker prefix.
+- `test/saved_route_test.dart` checks saved-route serialization and validation.
+- `test/saved_route_repository_test.dart` checks numbered recording creation,
+  repeated and empty downloads, route visibility and persistence, completion,
+  and deletion.
+- `test/saved_routes_sheet_test.dart` checks visibility changes, empty state,
+  and confirmed or cancelled deletion.
+- `test/tracker_map_view_test.dart` checks that all visible routes use their
+  saved colors and hidden routes are not drawn.
 - `flutter analyze` checks Dart code for static issues.
 - `flutter test` runs the automated Flutter tests.

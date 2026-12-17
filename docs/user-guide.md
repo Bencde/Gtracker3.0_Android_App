@@ -49,13 +49,22 @@ marker is updated and the map moves to that position.
 ## Record and view a route
 
 1. Select **Continuous recording** to start recording on the tracker.
-2. Select the same control again to stop recording.
-3. While recording is active, use **Load saved route** on the map toolbar to
-   request the route from the tracker.
+2. While recording is active, use **Load saved route** on the map toolbar to
+   download and display the latest route.
+3. Select the recording control again to stop. The app requests the route once
+   more and saves the final version.
 
-The route is retrieved from the tracker in pages and drawn on the map. If no
-route is returned, the app displays a message. The route data is supplied by
-the tracker; this screen does not independently record a phone GPS trail.
+Repeated downloads update the same saved recording. If the final request fails,
+the last successfully saved route remains available, and **Load saved route**
+can be used again while connected. If no route is returned, the app displays a
+message. Route data is supplied by the tracker; the app does not independently
+record a phone GPS trail.
+
+Open **Saved routes** in the map toolbar to choose which downloaded routes are
+shown. Each route has its own visibility control and color, so multiple routes
+can appear on the map together. Use the trash icon to delete a route; the app
+asks for confirmation first. Saved routes and their visibility choices remain
+on the device after the app closes.
 
 ## Use phone location
 
